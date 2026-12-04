@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Salar del Huasco · Predicción satelital de propiedades biofísicas del suelo</title>
+  <meta name="description" content="Visor web para predecir propiedades biofísicas del suelo en el Salar del Huasco con modelos de regresión lineal sobre bandas e índices Landsat 9." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/styles.css?v=26" />
+</head>
+<body>
+  <header class="topbar">
+    <button id="btnToggleSidebar" class="icon-btn" title="Mostrar/ocultar panel" aria-label="Panel">☰</button>
+    <div class="brand">
+      <span class="brand-title">Salar del Huasco</span>
+      <span class="brand-sub">Predicción satelital de propiedades biofísicas del suelo · Landsat 9</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnOpt" class="ghost-btn">⚙ Optimizador Fig. 4</button>
+      <button id="btnAbout" class="ghost-btn">Modelos e índices</button>
+      <button id="btnHelp" class="icon-btn" title="Cómo funciona este programa" aria-label="Información y guía de uso" style="border-radius:50%;font-weight:700;font-style:italic;font-family:Georgia,serif;">i</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ============================ PANEL ============================ -->
+    <aside id="sidebar" class="sidebar">
+      <!-- Fecha -->
+      <section class="card">
+        <h3><span class="step">1</span> Fecha y escena</h3>
+        <label class="field">
+          <span>Fecha deseada</span>
+          <input type="date" id="inpDate" value="2025-07-17" min="2021-11-01" />
+        </label>
+        <div class="chips">
+          <button class="chip" data-date="2025-07-17">17-jul-2025</button>
+          <button class="chip" data-date="2026-05-17">17-may-2026</button>
+          <button class="chip" id="chipToday">Hoy</button>
+        </div>
+        <span class="filter-label">Satélite de reflectancia</span>
+        <div class="seg" id="segSat">
+          <button data-sat="landsat" class="active">Landsat 9/8 (30 m)</button>
+          <button data-sat="sentinel2">Sentinel-2 (10–20 m)</button>
+        </div>
+        <div class="row" id="landsatPlatforms">
+          <label class="check"><input type="checkbox" id="chkL9" checked /> Landsat 9</label>
+          <label class="check"><input type="checkbox" id="chkL8" /> Landsat 8</label>
+        </div>
+        <label class="field">
+          <span>Nubosidad máx. de escena: <b id="lblCloud">10</b> %</span>
+          <input type="range" id="rngCloud" min="0" max="100" step="5" value="10" />
+        </label>
+        <div class="seg" id="segAgg">
+          <button data-agg="single" class="active">Escena puntual</button>
+          <button data-agg="season">Promedio estacional</button>
+        </div>
+        <p class="hint" id="aggHint">Usa la escena Landsat más cercana y aplica los modelos puntuales (VIF).</p>
+        <div id="sceneList" class="scene-list"></div>
+      </section>
+
+      <!-- Variable -->
+      <section class="card">
+        <h3><span class="step">2</span> Variable a visualizar</h3>
+        <div class="tabs" id="varTabs">
+          <button data-tab="model" class="active">Predicción</button>
+          <button data-tab="index">Índices</button>
+          <button data-tab="band">Bandas</button>
+          <button data-tab="rgb">RGB</button>
+        </div>
+        <div id="modelFilters" class="model-filters">
+          <span class="filter-label">Cantidad de predictores</span>
+          <div class="seg seg3" id="segModelVars">
+            <button data-nvars="best" class="active">Mejor (3/4)</button>
+            <button data-nvars="3">3 variables</button>
+            <button data-nvars="4">4 variables</button>
+          </div>
+          <span class="filter-label" id="lblPropMode">Propiedad biofísica · Modelos puntuales (VIF)</span>
+        </div>
+        <select id="selVar" class="select"></select>
+        <div id="varInfo" class="var-info"></div>
+        <div id="valBox" class="val-box" hidden>
+          <div class="val-head">
+            <span class="filter-label" id="valTitle">Validación: Observado vs Predicho</span>
+            <button id="btnValPNG" class="ghost-btn small" title="Descargar gráfico de validación">PNG</button>
+          </div>
+          <div class="val-canvas-wrap"><canvas id="valChart"></canvas></div>
+        </div>
+      </section>
+
+      <!-- Dominio y visualización -->
+      <section class="card">
+        <h3><span class="step">3</span> Área y visualización</h3>
+        <label class="field">
+          <span>Dominio</span>
+          <select id="selDomain" class="select">
+            <option value="cuenca" selected>Salar + Collacagua (2 dominios)</option>
+            <option value="salar">Solo Salar del Huasco</option>
+            <option value="collacagua">Solo Sector Collacagua</option>
+            <option value="view">Vista actual del mapa</option>
+          </select>
+        </label>
+        <div class="grid2">
+          <label class="field">
+            <span>Paleta</span>
+            <select id="selCmap" class="select"></select>
+          </label>
+          <label class="field">
+            <span>Estiramiento</span>
+            <select id="selStretch" class="select">
+              <option value="p2">Percentil 2–98</option>
+              <option value="minmax">Mín–Máx</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid2" id="manualRange" hidden>
+          <label class="field"><span>Mín</span><input type="number" id="inpMin" step="any" /></label>
+          <label class="field"><span>Máx</span><input type="number" id="inpMax" step="any" /></label>
+        </div>
+        <label class="field">
+          <span>Opacidad: <b id="lblOpacity">90</b> %</span>
+          <input type="range" id="rngOpacity" min="0" max="100" value="90" />
+        </label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="chkReverse" /> Invertir paleta</label>
+          <label class="check"><input type="checkbox" id="chkWater" checked /> Máscara de agua (NDWI &gt; 0)</label>
+          <label class="check"><input type="checkbox" id="chkClouds" /> Máscara nubes QA_PIXEL <span class="muted">(oculta sal brillante)</span></label>
+          <label class="check"><input type="checkbox" id="chkPoints" checked /> Puntos de muestreo</label>
+          <label class="check"><input type="checkbox" id="chkSalarShp" checked /> Límite Salar del Huasco (SHP)</label>
+          <label class="check"><input type="checkbox" id="chkCuencaShp" checked /> Límite Cuenca del Huasco (SHP)</label>
+        </div>
+      </section>
+
+      <button id="btnRun" class="primary-btn">Generar mapa</button>
+      <div id="status" class="status"></div>
+
+      <!-- Resultados -->
+      <section class="card" id="statsCard" hidden>
+        <h3>Estadísticas del mapa</h3>
+        <div id="statsBox" class="stats"></div>
+        <canvas id="histCanvas" width="320" height="90"></canvas>
+        <div class="btn-row">
+          <button id="btnPNG" class="ghost-btn">PNG</button>
+          <button id="btnTIF" class="ghost-btn">GeoTIFF</button>
+          <button id="btnCSV" class="ghost-btn">CSV puntos</button>
+        </div>
+      </section>
+
+      <section class="card" id="pixelCard" hidden>
+        <h3>Valores en el píxel <span id="pixelCoords" class="muted"></span></h3>
+        <div id="pixelTable" class="pixel-table"></div>
+      </section>
+
+      <footer class="credits">
+        <div class="credits-brand">
+          <img src="img/altiplano-wetlands-logo.png" alt="Logo Altiplano Wetlands ATE 230006" class="credits-logo" />
+          <div class="credits-brand-text">
+            <b>Altiplano Wetlands · ATE 230006</b>
+            <span>Espinoza, Giraldo, Bonacic &amp; Suárez (2026) · IPre UC</span>
+          </div>
+        </div>
+        <div class="credits-ack">
+          <span class="credits-ack-title">Agradecimientos</span>
+          <p>
+            Financiado por la <b>Vicerrectoría de Investigación y Postgrado UC</b> y el <b>Plan Estratégico UC 2026–2030</b> (convocatoria <i>Proyectos Avanza UC 2026</i>).
+            Se agradece además a la <b>Escuela de Ingeniería UC</b> por el apoyo al estudiante Daniel Espinoza mediante el programa <i>«Camina a la academia»</i>, y al proyecto <b>Altiplano Wetlands (ATE 230006)</b> por los datos de terreno 2024–2026.
+          </p>
+          <p class="credits-data">
+            Imágenes satelitales: USGS Landsat C2 L2 &amp; ESA Sentinel-2 L2A vía
+            <a href="https://planetarycomputer.microsoft.com/" target="_blank" rel="noopener">Microsoft Planetary Computer</a>.
+          </p>
+        </div>
+      </footer>
+    </aside>
+
+    <!-- ============================ MAPA ============================ -->
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div id="loader" class="loader" hidden><div class="spinner"></div><span id="loaderText">Cargando…</span></div>
+
+      <!-- Cuadro explicativo flotante sobre el mapa -->
+      <div id="explainCard" class="explain-card">
+        <div class="explain-head" id="explainToggle" title="Mostrar u ocultar explicación">
+          <span class="explain-title" id="explainTitle">¿Qué significa esta variable?</span>
+          <button id="btnExplainToggle" class="icon-btn small" aria-label="Contraer/expandir">▾</button>
+        </div>
+        <div class="explain-body" id="explainBody">
+          <p id="explainSimple"></p>
+          <div class="explain-huasco">
+            <span class="explain-tag">En el Salar del Huasco (según el informe)</span>
+            <p id="explainHuasco"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Serie temporal -->
+      <div id="tsPanel" class="ts-panel" hidden>
+        <div class="ts-head">
+          <div>
+            <b id="tsTitle">Serie temporal</b>
+            <span id="tsSub" class="muted"></span>
+          </div>
+          <div class="ts-controls">
+            <label>Desde <input type="date" id="tsFrom" value="2025-01-01" /></label>
+            <label>Hasta <input type="date" id="tsTo" /></label>
+            <select id="tsVar" class="select small ts-select" title="Variable / propiedad biofísica"></select>
+            <select id="tsWhere" class="select small ts-select" title="Sitio">
+              <option value="click">Punto seleccionado</option>
+              <option value="cal">8 puntos (2025 + 2026)</option>
+              <optgroup label="Sitios campañas 2025 y 2026">
+                <option value="site:Zona Sur">Zona Sur</option>
+                <option value="site:Norte-2">Norte-2</option>
+                <option value="site:Sur-2">Sur-2</option>
+                <option value="site:Laguna-3">Laguna-3</option>
+                <option value="site:Collacagua-1">Collacagua-1</option>
+                <option value="site:Collacagua-2">Collacagua-2</option>
+                <option value="site:Ermitaño">Ermitaño</option>
+                <option value="site:Zona Norte">Zona Norte</option>
+              </optgroup>
+              <optgroup label="Sitios campaña julio 2025">
+                <option value="site:Ermitaño-2">Ermitaño-2</option>
+                <option value="site:Este-norte-1">Este-norte-1</option>
+                <option value="site:Sur-este-2">Sur-este-2</option>
+                <option value="site:Sur-este-1">Sur-este-1</option>
+                <option value="site:Canales-1">Canales-1</option>
+                <option value="site:Canales-3">Canales-3</option>
+                <option value="site:Huasco Lípez">Huasco Lípez</option>
+              </optgroup>
+            </select>
+            <button id="btnTsRun" class="ghost-btn small">Calcular</button>
+            <button id="btnTsCsv" class="ghost-btn small">CSV</button>
+            <button id="btnTsClose" class="icon-btn small" aria-label="Cerrar">✕</button>
+          </div>
+        </div>
+        <div class="ts-body"><canvas id="tsChart"></canvas></div>
+      </div>
+      <button id="btnTsOpen" class="fab" title="Serie temporal">📈 Serie temporal</button>
+    </section>
+  </main>
+
+  <!-- ============================ MODAL ============================ -->
+  <div id="aboutModal" class="modal" hidden>
+    <div class="modal-box">
+      <button class="icon-btn modal-close" id="btnAboutClose" aria-label="Cerrar">✕</button>
+      <h2>Modelos de regresión lineal (n = 21, Fig. 4), clústeres e índices</h2>
+
+      <!-- Barra superior de navegación + selector satélite/modo -->
+      <div class="modal-toolbar">
+        <div class="tabs modal-tabs" id="modalTabs">
+          <button data-mtab="models" class="active">Modelos</button>
+          <button data-mtab="clusters">Clústeres</button>
+          <button data-mtab="corr">Correlación (r)</button>
+          <button data-mtab="indices">Índices (19)</button>
+        </div>
+        <div class="modal-sat-bar">
+          <select id="mSat" class="select small" title="Satélite">
+            <option value="landsat">Landsat 9 (30 m)</option>
+            <option value="sentinel2">Sentinel-2 L2A (10–20 m)</option>
+          </select>
+          <select id="mMode" class="select small" title="Modo temporal">
+            <option value="estacional">Estacionales</option>
+            <option value="puntual">Puntuales</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- TAB 1: MODELOS -->
+      <div class="mtab-pane" data-mpane="models">
+        <div class="modal-filters">
+          <input type="search" id="mSearch" class="select small" placeholder="Buscar propiedad o predictor (ej. Sulfato, B6, SAVI)…" />
+          <label class="check"><input type="checkbox" id="mOnlyBest" checked /> ★ Solo mejores</label>
+          <label class="check"><input type="checkbox" id="mOnlyR2" /> R² ≥ 0,60</label>
+          <label class="check"><input type="checkbox" id="mOnlyReport" /> Solo del informe</label>
+          <select id="mVars" class="select small" style="width:auto;">
+            <option value="all">3 y 4 var</option>
+            <option value="3">Solo 3 var</option>
+            <option value="4">Solo 4 var</option>
+          </select>
+          <span id="mCount" class="muted"></span>
+        </div>
+        <div id="tblModels" class="modal-table-wrap"></div>
+      </div>
+
+      <!-- TAB 2: CLÚSTERES -->
+      <div class="mtab-pane" data-mpane="clusters" hidden>
+        <div class="val-head" style="margin-bottom:8px;">
+          <span class="muted" id="clusterMeta"></span>
+          <button id="btnClusterPNG" class="ghost-btn small">Descargar PNG</button>
+        </div>
+        <div style="overflow-x:auto;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:10px;">
+          <canvas id="clusterCanvas" width="840" height="440" style="width:100%;max-width:840px;height:auto;display:block;margin:0 auto;"></canvas>
+        </div>
+      </div>
+
+      <!-- TAB 3: CORRELACIÓN -->
+      <div class="mtab-pane" data-mpane="corr" hidden>
+        <div class="val-head" style="margin-bottom:8px;">
+          <span class="muted" id="corrMeta">Matriz triangular de correlación de Pearson (r) · 19 índices + 7 bandas</span>
+          <button id="btnCorrPNG" class="ghost-btn small">Descargar PNG</button>
+        </div>
+        <div style="overflow-x:auto;background:#0b1120;border:1px solid #334155;border-radius:8px;padding:10px;">
+          <canvas id="corrCanvas" width="860" height="780" style="width:100%;max-width:860px;height:auto;display:block;margin:0 auto;"></canvas>
+        </div>
+      </div>
+
+      <!-- TAB 4: ÍNDICES -->
+      <div class="mtab-pane" data-mpane="indices" hidden>
+        <div id="tblIndices" class="modal-table-wrap"></div>
+      </div>
+
+      <div class="note">
+        <b>Metodología (Figura 4):</b> cada ecuación minimiza el RMSE sobre las 21 muestras superficiales (0–5 cm) usando predictores de clústeres independientes (<code>1 − |r| ≥ 0,30</code>) y <code>VIF ≤ 5,0</code>. Haz clic en <b>Ver</b> en cualquier fila para aplicarlo directo al mapa.
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= MODAL OPTIMIZADOR ========================= -->
+  <div id="optModal" class="modal" hidden>
+    <div class="modal-box" style="max-width:640px;">
+      <button class="icon-btn modal-close" id="btnOptClose" aria-label="Cerrar">✕</button>
+      <h2>Optimizador automático de regresión lineal (Figura 4)</h2>
+      <p>
+        Minimiza el <b>RMSE</b> sobre las <b>21 observaciones disponibles (julio 2025 + mayo 2026)</b> evaluando todas las combinaciones de <i>K</i> predictores
+        provenientes de <b>clústeres espectrales independientes</b> (<code>1 − |r| ≥ d</code>) con restricción <code>VIF ≤ VIF_máx</code>.
+      </p>
+      <div class="grid2" style="margin-bottom:10px;">
+        <label class="field">
+          <span>Propiedad biofísica</span>
+          <select id="optProp" class="select"></select>
+        </label>
+        <label class="field">
+          <span>Satélite</span>
+          <select id="optSat" class="select">
+            <option value="landsat">Landsat 9 (30 m)</option>
+            <option value="sentinel2">Sentinel-2 L2A (10–20 m)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Modo temporal</span>
+          <select id="optMode" class="select">
+            <option value="puntual">Escena puntual</option>
+            <option value="estacional">Promedio estacional</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Número de predictores (K)</span>
+          <select id="optK" class="select">
+            <option value="4" selected>4 variables</option>
+            <option value="3">3 variables</option>
+            <option value="2">2 variables</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>VIF máximo</span>
+          <input type="number" id="optVif" value="5.0" min="1.1" max="20" step="0.5" />
+        </label>
+        <label class="field">
+          <span>Distancia de clúster (1 − |r|)</span>
+          <input type="number" id="optDist" value="0.30" min="0.05" max="0.80" step="0.05" />
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button id="btnOptRun" class="primary-btn" style="flex:1;">Calcular regresión óptima (mín. RMSE)</button>
+        <button id="btnOptApply" class="ghost-btn" hidden>Aplicar al mapa</button>
+      </div>
+      <div id="optResult"></div>
+    </div>
+  </div>
+
+  <!-- ======================== MODAL AYUDA (i) ========================== -->
+  <div id="helpModal" class="modal" hidden>
+    <div class="modal-box" style="max-width:760px;">
+      <button class="icon-btn modal-close" id="btnHelpClose" aria-label="Cerrar">✕</button>
+      <h2>Cómo funciona esta plataforma · Guía de uso</h2>
+      <p>
+        Esta aplicación web predice y visualiza espacial y temporalmente las <b>propiedades biofísicas superficiales del suelo (0–5 cm)</b>
+        en la cuenca del <b>Salar del Huasco y Collacagua</b> (Región de Tarapacá, Chile; 4.160 m s. n. m.), integrando imágenes satelitales
+        en vivo con modelos de regresión lineal calibrados a partir de <b>21 observaciones de terreno</b> (campañas de julio 2025 y mayo 2026).
+      </p>
+
+      <h3>1. Satélites y fechas (Tarjeta 1)</h3>
+      <ul class="help-list">
+        <li><b>Landsat 9 / 8 (30 m, paso cada 16 días):</b> reflectancia de superficie Colección 2 Nivel 2 (<code>ρ = DN·0,0000275 − 0,2</code>).</li>
+        <li><b>Sentinel-2 L2A (10–20 m, paso cada 5 días):</b> tile <code>19KET</code>, órbita <code>R096</code> con cobertura completa de ambos dominios (<code>ρ = (DN − 1000)/10000</code>).</li>
+        <li><b>Escena puntual vs. Promedio estacional:</b> en <i>Escena puntual</i> se usa la imagen despejada más cercana a tu fecha y se aplican automáticamente los modelos puntuales; en <i>Promedio estacional</i> se promedian las escenas despejadas del mes previo, mes elegido y mes posterior (ej. Jun–Ago 2025 o Abr–Jun 2026) y se aplican los modelos estacionales.</li>
+      </ul>
+
+      <h3>2. Variables, validación y modelos (Tarjeta 2)</h3>
+      <ul class="help-list">
+        <li><b>Predicción:</b> 24 propiedades del suelo (las <b>19 propiedades del informe</b> + <b>5 adicionales</b> etiquetadas como <code>[Extra]</code>: Boro, PSI, WSA, Porosidad total y pH), con selección rápida entre <i>Mejor (3/4)</i>, <i>3 variables</i> y <i>4 variables</i>.</li>
+        <li><b>Validación (Observado vs. Predicho):</b> debajo de cada ecuación se grafica la dispersión de muestras reales (círculos azules = Julio 2025, cuadrados rojos = Mayo 2026) frente a la <b>Línea 1:1</b> y el <b>Ajuste lineal</b>, descargable en PNG.</li>
+        <li><b>Índices, Bandas y RGB:</b> acceso instantáneo desde caché a los <b>19 índices espectrales</b> (agrupados en vegetación, agua, salinidad y mineralogía), las <b>7 bandas</b> (B1–B7) y <b>3 composiciones RGB</b>.</li>
+      </ul>
+
+      <h3>3. Área, máscaras y exportación (Tarjeta 3)</h3>
+      <ul class="help-list">
+        <li><b>Dos dominios separados:</b> por defecto se muestran simultáneamente el recorte grande del <b>Salar del Huasco</b> y el recorte de <b>Collacagua</b> con barra de color compartida.</li>
+        <li><b>Máscara de agua (<code>NDWI &gt; 0</code>):</b> activa por defecto para excluir láminas de agua libre.</li>
+        <li><b>Máscara de nubes (<code>QA_PIXEL</code> / <code>SCL</code>):</b> desactivada por defecto porque la costra salina brillante suele clasificarse erróneamente como nube; se controla la nubosidad a nivel de escena (≤ 10 %).</li>
+        <li><b>Exportación:</b> descarga el mapa actual como <b>PNG</b>, <b>GeoTIFF</b> (Float32 EPSG:4326 listo para QGIS/ArcGIS) o <b>CSV</b> con todos los valores en los 15 puntos de muestreo.</li>
+      </ul>
+
+      <h3>4. Herramientas interactivas</h3>
+      <ul class="help-list">
+        <li><b>Clic en el mapa o en un marcador:</b> inspecciona el píxel exacto mostrando todas las predicciones, índices y bandas; en los sitios de terreno muestra además sus <b>valores reales medidos en laboratorio</b>.</li>
+        <li><b>📈 Serie temporal (abajo a la derecha):</b> grafica la evolución temporal de cualquier propiedad, índice o banda en cualquier punto o sitio de terreno, superponiendo las mediciones reales como <b>rombos dorados (◆)</b>. Cambiar de variable dentro del panel es instantáneo gracias al caché de bandas.</li>
+        <li><b>⚙ Optimizador Fig. 4:</b> resuelve en vivo en tu navegador la optimización de mínimo RMSE sujeto a clústeres independientes (<code>1 − |r| ≥ d</code>) y <code>VIF ≤ VIF_máx</code>, mostrando el clúster y VIF de cada predictor y permitiendo aplicar la ecuación al mapa.</li>
+        <li><b>Modelos e índices:</b> explorador interactivo con tabla filtrable/ordenable (<code>★ Solo mejores</code>, <code>R² ≥ 0,60</code>, buscador y botón <i>Ver</i>), grafo de clústeres (Complete Linkage) y matriz de correlación de Pearson (<i>r</i>).</li>
+      </ul>
+
+      <div class="note">
+        <b>Cotas físicas y alcances:</b> todas las predicciones se acotan a valores ≥ 0 (y ≤ 100 % para variables en porcentaje). Dado que las campañas de terreno se realizaron en otoño–invierno (mayo y julio), las predicciones en verano (diciembre–marzo) y en laderas de alta montaña fuera del dominio calibrado deben interpretarse con cautela.
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="js/colormaps.js?v=17"></script>
+  <script src="js/config.js?v=25"></script>
+  <script src="js/explanations.js?v=25"></script>
+  <script src="js/cal_data.js?v=25"></script>
+  <script src="js/optimizer.js?v=25"></script>
+  <script src="js/app.js?v=25"></script>
+</body>
+</html>

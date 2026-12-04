@@ -1,0 +1,38 @@
+# Sistema operativo
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# Editores e IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs y archivos temporales
+*.log
+*.tmp
+*.bak
+tmp/
+temp/
+
+# Variables de entorno y secretos locales
+.env
+.env.local
+.env.*.local
+
+# Entornos y cachés de Python / Node (si se usan scripts locales)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+
+# Rásteres y descargas pesadas locales (mantener data/*.geojson versionado)
+*.tif
+*.tiff
+*.aux.xml
+*.ovr
+*.zip
